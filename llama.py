@@ -43,7 +43,10 @@ class LayerNorm(torch.nn.Module):
             torch.Tensor: The normalized tensor.
         """
         # todo
-        raise NotImplementedError
+        mean = x.mean(dim=-1, keepdim=True)
+        var = x.var(dim=-1, unbiased=False, keepdim=True)
+        normed = (x - mean) / torch.sqrt(var + self.eps)
+        return normed
 
     def forward(self, x):
         """
@@ -94,7 +97,13 @@ class Attention(nn.Module):
         attention matrix before applying it to the value tensor.
         '''
         # todo
-        raise NotImplementedError
+        attn_scores = torch.matmul(query, key.transpose(-2, -1))
+        d_k = query.size(-1)
+        attn_scores = attn_scores / math.sqrt(d_k)
+        attn_probs = F.softmax(attn_scores, dim=-1)
+        attn_probs = self.attn_dropout(attn_probs)
+        output = torch.matmul(attn_probs, value)
+        return output
 
     def forward(
         self,
@@ -197,7 +206,16 @@ class LlamaLayer(nn.Module):
            output of the feed-forward network
         '''
         # todo
-        raise NotImplementedError
+        norm_x = self.attention_norm(x)
+        attn_out = self.attention(norm_x)
+        # First residual connection
+        x = x + attn_out
+        # LayerNorm before feed-forward
+        norm_x = self.ffn_norm(x)
+        # Feed-forward network
+        ffn_out = self.feed_forward(norm_x)
+        x = x + ffn_out
+        return x
 
 class Llama(LlamaPreTrainedModel):
     def __init__(self, config: LlamaConfig):
@@ -274,11 +292,10 @@ class Llama(LlamaPreTrainedModel):
             logits, _ = self(idx_cond)
             logits = logits[:, -1, :] # crop to just the final time step
             # todo
-            raise NotImplementedError
             
             if temperature == 0.0:
                 # select the single most likely index
-                idx_next = None
+                idx_next = torch.argmax(logits, dim=-1, keepdim=True)
             else:
                 '''
                 Perform temperature sampling with epsilon sampling:
@@ -288,10 +305,16 @@ class Llama(LlamaPreTrainedModel):
                 4) Renormalize the filtered probabilities so they sum to 1.
                 5) Sample from this filtered probability distribution.
                 '''
-                idx_next = None
+                logits = logits / temperature
+                probs = torch.softmax(logits, dim=-1)
+                mask = probs >= epsilon
+                probs = probs * mask
+                probs_sum = probs.sum(dim=-1, keepdim=True)
+                probs = torch.where(probs_sum > 0, probs / probs_sum, 
+                                    torch.softmax(logits, dim=-1))
+                idx_next = torch.multinomial(probs, num_samples=1) 
             # append sampled index to the running sequence and continue
             idx = torch.cat((idx, idx_next), dim=1)
-        
         return idx
 
 def load_pretrained(checkpoint):

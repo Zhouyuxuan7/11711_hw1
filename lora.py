@@ -48,9 +48,11 @@ class LoRALayer(nn.Module):
             Output tensor of shape (batch, seq, out_features)
         """
         # todo
-        raise NotImplementedError
-
-
+        original_output = self.original_layer(x)
+        lora_update = F.linear(x, self.lora_A) 
+        lora_update = F.linear(lora_update, self.lora_B)
+        lora_update = lora_update * self.scaling
+        return original_output + lora_update
 
 def apply_lora(model, rank=4, alpha=1.0):
     """

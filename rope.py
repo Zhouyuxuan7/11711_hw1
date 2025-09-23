@@ -63,13 +63,24 @@ def apply_rotary_emb(
 
     # First, compute the trigonometric values in the second and fourth columns in
     # slide 49 (linked above).
+    position = torch.arange(seqlen, device = device)
+    dim_index = torch.arange(0, head_dim, 2, device=device)
+    theta_values = 1.0 / (theta ** (dim_index.float() / head_dim))
+    freqs = torch.einsum("m,d->md", position, theta_values)
+    cos, sin = freqs.cos(), freqs.sin()
+
+    cos = reshape_for_broadcast(cos, query_real)
+    sin = reshape_for_broadcast(sin, query_real)
 
     # Then, combine these trigonometric values with the tensors query_real, query_imag,
     # key_real, and key_imag.
-
-    raise NotImplementedError
-
-    query_out = None
-    key_out = None
+    query_out_real = query_real * cos - query_imag * sin
+    query_out_imag = query_real * sin + query_imag * cos
+    key_out_real = key_real * cos - key_imag * sin
+    key_out_imag = key_real * sin + key_imag * cos
+    
+    query_out = torch.stack((query_out_real, query_out_imag), dim=-1).reshape(query.shape)
+    key_out = torch.stack((key_out_real, key_out_imag), dim=-1).reshape(key.shape)
     # Return the rotary position embeddings for the query and key tensors
     return query_out, key_out
+    return query_out.type_as(query), key_out.type_as(key)
